@@ -114,29 +114,38 @@ def create_team_features(df):
 
 def main():
     input_file = "/Users/aaron_green/Desktop/gameDay_Guru/app/data/2017-2025_scores.csv"
-
+    
     cleaned_data = clean_nfl_data(input_file, output_file='cleaned_nfl_data.csv')
-
-    #create team features
     team_features = create_team_features(cleaned_data)
-
-    # Check if team_features is empty
+    
     if team_features.empty:
         print("No team features created. Exiting.")
         return
-
-    # Merge team features back to the main dataframe
+    
+    # Merge HOME team features
     final_df = cleaned_data.merge(
-        team_features.rename(columns={
-            'Team': 'HomeTeam'
-        }).add_prefix('Home_'),
+        team_features.add_prefix('Home_'),
         left_on=['Season', 'WeekNum', 'HomeTeam'],
-        right_on=['Home_Season', 'Home_WeekNum', 'Home_HomeTeam'],
+        right_on=['Home_Season', 'Home_WeekNum', 'Home_Team'],
         how='left'
     )
-
+    
+    # Merge AWAY team features
+    final_df = final_df.merge(
+        team_features.add_prefix('Away_'),
+        left_on=['Season', 'WeekNum', 'AwayTeam'],
+        right_on=['Away_Season', 'Away_WeekNum', 'Away_Team'],
+        how='left'
+    )
+    
+    # Clean up duplicate columns
+    cols_to_drop = [col for col in final_df.columns if col.startswith(('Home_Season', 'Home_WeekNum', 'Away_Season', 'Away_WeekNum'))]
+    final_df = final_df.drop(columns=cols_to_drop)
+    
     final_df.to_csv('/Users/aaron_green/Desktop/gameDay_Guru/app/data/final_features.csv', index=False)
     print("Features dataset saved with shape:", final_df.shape)
+
+    print(final_df)
    
 if __name__ == "__main__":
     main()
