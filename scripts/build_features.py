@@ -37,7 +37,12 @@ def clean_nfl_data(input_file, output_file='cleaned_nfl_data.csv'):
 
     # Handle missing values
     print("Remove the missing values...")
-    df = df.dropna()
+    # Only drop rows missing critical score fields (avoid dropping on other optional columns)
+    df = df.dropna(subset=['HomeScore', 'AwayScore'])
+    # Debug: show remaining shape and a few rows/columns to help diagnose empty outputs
+    print(f"After dropping rows with missing scores: {len(df)} rows")
+    print("Columns:", df.columns.tolist())
+    print("Sample rows:\n", df.head(5))
     print(f"After removing missing values: {len(df)} rows")
 
     #Additional feature engineering
