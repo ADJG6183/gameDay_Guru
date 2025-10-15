@@ -1,141 +1,121 @@
 import pandas as pd
 import numpy as np
-from datetime import datetime
-import warnings
-warnings.filterwarnings("ignore")
+import os
 
-input_file = "/Users/aaron_green/Desktop/gameDay_Guru/app/data/2017-2025_scores.csv"
-
-def clean_nfl_data(input_file, output_file='cleaned_nfl_data.csv'):
-    # Load the dataset
-    print("Loading data from file:", input_file)
+def load_data(filepath):
+    """Load and perform initial cleaning of NFL game data."""
+    df = pd.read_csv(filepath)
+    print(f"Initial data shape: {df.shape}")
     
-    df = pd.read_csv(input_file)
-
-    print(f"Initial dataset: {len(df)} rows, {len(df.columns)} columns")
-
-    #filter out preseason games 
-    print("Filtering out preseason games...")
-    # The Week column contains strings like "1", "2", "Preseason Week 1", etc.
-    # Keep only rows where 'Week' does not contain 'Preseason'
+    # Filter out preseason games and incomplete games
     df = df[~df['Week'].str.contains('Preseason', na=False)]
-    print(f"After filtering preseason games: {len(df)} rows")
-
-    #convert data types 
-    print("Converting data types...")
-    df['Date'] = pd.to_datetime(df['Date'], format='%m/%d', errors='coerce')  # Date not date
-    df['HomeScore'] = pd.to_numeric(df['HomeScore'], errors='coerce')  # HomeScore not home_score
-    df['AwayScore'] = pd.to_numeric(df['AwayScore'], errors='coerce')  # AwayScore not away_score
-    df['HomeTeam'] = df['HomeTeam'].astype(str)  # HomeTeam not home_team
-    df['AwayTeam'] = df['AwayTeam'].astype(str)  # AwayTeam not away_team
-
-    df['WeekNum'] = df['Week'].str.extract('(\d+)').astype(float)  # Extract week number from Week column
+    df = df[df['GameStatus'] == 'FINAL']
     
-
-    print("Data types after conversion:")
-    print(df.dtypes)
-
-    # Handle missing values
-    print("Remove the missing values...")
-    # Only drop rows missing critical score fields (avoid dropping on other optional columns)
-    df = df.dropna(subset=['HomeScore', 'AwayScore'])
-    # Debug: show remaining shape and a few rows/columns to help diagnose empty outputs
-    print(f"After dropping rows with missing scores: {len(df)} rows")
-    print("Columns:", df.columns.tolist())
-    print("Sample rows:\n", df.head(5))
-    print(f"After removing missing values: {len(df)} rows")
-
-    #Additional feature engineering
-    print("Adding additional features...")
-    df['TotalPoints'] = df['HomeScore'] + df['AwayScore']
-    df['PointDiff'] = abs(df['HomeScore'] - df['AwayScore'])
+    # Convert data types
+    df['Date'] = pd.to_datetime(df['Date'], format='%m/%d', errors='coerce')
+    df['HomeScore'] = pd.to_numeric(df['HomeScore'], errors='coerce')
+    df['AwayScore'] = pd.to_numeric(df['AwayScore'], errors='coerce')
+    df['Season'] = pd.to_numeric(df['Season'], errors='coerce').astype('Int64')
+    df['WeekNum'] = df['Week'].str.extract(r'(\d+)').astype(float)
+    
+    # Drop rows with missing critical values
+    df = df.dropna(subset=['HomeScore', 'AwayScore', 'Season', 'WeekNum'])
+    
+    # Create target variable (HomeWin) - this is OK, it's what we're predicting
     df['HomeWin'] = (df['HomeScore'] > df['AwayScore']).astype(int)
-
-    # Save the cleaned data
-    df.to_csv(output_file, index=False)
-    print("Cleaned data saved to:", output_file)
-
+    
+    # DO NOT CREATE LEAKY FEATURES:
+    # Don't create: TotalPoints, PointDiff, etc. - these reveal the outcome
+    
+    print(f"Cleaned data shape: {df.shape}")
     return df
 
 def create_team_features(df):
-    """
-    create rolling team statistics
-    """
-
-    print("Creating rolling team statistics...")
-
+    """Create rolling statistics for each team."""
+    print("Creating team-level features...")
+    
     df_sorted = df.sort_values(['Season', 'WeekNum', 'Date']).copy()
     team_features = []
-
+    
     teams = pd.concat([df_sorted['HomeTeam'], df_sorted['AwayTeam']]).unique()
-
-    # Home games
+    
     for team in teams:
-        print(f"Processing team: {team}")  # Debug output
-        
+        # Process home games
         home_games = df_sorted[df_sorted['HomeTeam'] == team].copy()
-        home_games['Team'] = team
-        home_games['OppScore'] = home_games['AwayScore']
-        home_games['TeamScore'] = home_games['HomeScore']
-        home_games['Win'] = home_games["HomeWin"]
-        home_games['IsHome'] = 1  # FIX: Add missing column
-
-        # Away games
+        if not home_games.empty:
+            home_games['Team'] = team
+            home_games['Opponent'] = home_games['AwayTeam']
+            home_games['TeamScore'] = home_games['HomeScore']
+            home_games['OppScore'] = home_games['AwayScore']
+            home_games['Win'] = home_games['HomeWin']
+            home_games['IsHome'] = 1
+        
+        # Process away games
         away_games = df_sorted[df_sorted['AwayTeam'] == team].copy()
-        away_games['Team'] = team
-        away_games['OppScore'] = away_games['HomeScore']
-        away_games['TeamScore'] = away_games['AwayScore']
-        away_games['Win'] = 1 - away_games["HomeWin"]  # FIX: Calculate from HomeWin
-        away_games['IsHome'] = 0  # FIX: Add missing column
-
-        # Check if we have any games for this team
-        if len(home_games) == 0 and len(away_games) == 0:
-            print(f"No games found for team: {team}")
-            continue
-
-        # Combine home and away games
-        team_games = pd.concat([
-            home_games[['Season', 'WeekNum', 'Date', 'Team', 'TeamScore', 'OppScore', 'Win', 'IsHome']],
-            away_games[['Season', 'WeekNum', 'Date', 'Team', 'TeamScore', 'OppScore', 'Win', 'IsHome']]
-        ]).sort_values(['Season', 'WeekNum', 'Date'])
+        if not away_games.empty:
+            away_games['Team'] = team
+            away_games['Opponent'] = away_games['HomeTeam']
+            away_games['TeamScore'] = away_games['AwayScore']
+            away_games['OppScore'] = away_games['HomeScore']
+            away_games['Win'] = 1 - away_games['HomeWin']
+            away_games['IsHome'] = 0
         
-        # Skip if no games after concat
-        if len(team_games) == 0:
+        if home_games.empty and away_games.empty:
             continue
         
-        # Rolling features (last 5 games)
+        # Combine games
+        team_cols = ['Season', 'WeekNum', 'Date', 'Team', 'Opponent', 
+                     'TeamScore', 'OppScore', 'Win', 'IsHome']
+        
+        team_games = pd.concat(
+            [home_games[team_cols] if not home_games.empty else pd.DataFrame(),
+             away_games[team_cols] if not away_games.empty else pd.DataFrame()],
+            ignore_index=True
+        ).sort_values(['Season', 'WeekNum', 'Date'])
+        
+        if team_games.empty:
+            continue
+        
+        # CRITICAL: Use .shift(1) to prevent leakage
+        # This ensures we only use data from BEFORE the current game
         team_games['PPG_L5'] = team_games['TeamScore'].rolling(window=5, min_periods=1).mean().shift(1)
         team_games['PAPG_L5'] = team_games['OppScore'].rolling(window=5, min_periods=1).mean().shift(1)
         team_games['WinRate_L5'] = team_games['Win'].rolling(window=5, min_periods=1).mean().shift(1)
-
+        
+        # Additional rolling features
+        team_games['PPG_L3'] = team_games['TeamScore'].rolling(window=3, min_periods=1).mean().shift(1)
+        team_games['PAPG_L3'] = team_games['OppScore'].rolling(window=3, min_periods=1).mean().shift(1)
+        team_games['WinRate_L3'] = team_games['Win'].rolling(window=3, min_periods=1).mean().shift(1)
+        
+        # Fill NaNs with reasonable defaults (for first few games of season)
+        team_games[['PPG_L5', 'PAPG_L5', 'WinRate_L5', 'PPG_L3', 'PAPG_L3', 'WinRate_L3']] = \
+            team_games[['PPG_L5', 'PAPG_L5', 'WinRate_L5', 'PPG_L3', 'PAPG_L3', 'WinRate_L3']].fillna(0)
+        
         team_features.append(team_games)
-
-    # FIX: Return the concatenated team features
-    if len(team_features) == 0:
+    
+    if not team_features:
         print("No team features created!")
         return pd.DataFrame()
     
     return pd.concat(team_features, ignore_index=True)
 
-def main():
-    input_file = "/Users/aaron_green/Desktop/gameDay_Guru/app/data/2017-2025_scores.csv"
-    
-    cleaned_data = clean_nfl_data(input_file, output_file='cleaned_nfl_data.csv')
-    team_features = create_team_features(cleaned_data)
-    
+def merge_features(game_data, team_features):
+    """Merge game data with team features."""
     if team_features.empty:
-        print("No team features created. Exiting.")
-        return
+        print("No team features to merge!")
+        return game_data
     
-    # Merge HOME team features
-    final_df = cleaned_data.merge(
+    print("Merging features...")
+    
+    # Merge home team features
+    final_df = game_data.merge(
         team_features.add_prefix('Home_'),
         left_on=['Season', 'WeekNum', 'HomeTeam'],
         right_on=['Home_Season', 'Home_WeekNum', 'Home_Team'],
         how='left'
     )
     
-    # Merge AWAY team features
+    # Merge away team features
     final_df = final_df.merge(
         team_features.add_prefix('Away_'),
         left_on=['Season', 'WeekNum', 'AwayTeam'],
@@ -143,14 +123,39 @@ def main():
         how='left'
     )
     
-    # Clean up duplicate columns
-    cols_to_drop = [col for col in final_df.columns if col.startswith(('Home_Season', 'Home_WeekNum', 'Away_Season', 'Away_WeekNum'))]
-    final_df = final_df.drop(columns=cols_to_drop)
+    # Drop duplicate columns
+    duplicate_cols = [col for col in final_df.columns 
+                     if col.startswith(('Home_Season', 'Home_WeekNum', 'Home_Date',
+                                       'Away_Season', 'Away_WeekNum', 'Away_Date',
+                                       'Home_Team', 'Away_Team'))]
+    final_df = final_df.drop(columns=duplicate_cols)
     
-    final_df.to_csv('/Users/aaron_green/Desktop/gameDay_Guru/app/data/final_features.csv', index=False)
-    print("Features dataset saved with shape:", final_df.shape)
+    # Fill any remaining NaNs with 0
+    final_df = final_df.fillna(0)
+    
+    print(f"Final features: {len(final_df)} rows, {len(final_df.columns)} columns")
+    return final_df
 
-    print(final_df)
-   
+def main():
+    # Define paths
+    data_dir = '/Users/aaron_green/Desktop/gameDay_Guru/app/data'
+    raw_data_path = os.path.join(data_dir, '2017-2025_scores.csv')
+    output_path = os.path.join(data_dir, 'final_features.csv')
+    
+    # Load and clean data
+    df = load_data(raw_data_path)
+    
+    # Create team features
+    team_features = create_team_features(df)
+    
+    # Merge features
+    final_features = merge_features(df, team_features)
+    
+    # Save to CSV
+    final_features.to_csv(output_path, index=False)
+    print(f"\nFeatures saved to: {output_path}")
+    print(f"Total features created: {len(final_features.columns)}")
+    print(f"Sample columns: {final_features.columns[:10].tolist()}")
+
 if __name__ == "__main__":
     main()

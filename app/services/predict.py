@@ -12,234 +12,254 @@ FEATURES_FILE = '/Users/aaron_green/Desktop/gameDay_Guru/app/data/final_features
 
 class NFLPredictor:
     """
-    Class to load the model and make predictions.
+    NFL Game Prediction Service
     """
-    # Initialize the model and load feature columns
     def __init__(self, model_path: str = MODEL_PATH):
-        print("Loading model from:", model_path)
+        """
+        Initialize the predictor by loading the trained model and team stats.
+        """
+        print(f"Loading model from {model_path}...")
+        
+        # Load model package
         self.model_data = joblib.load(model_path)
-        self.model = self.model_data.get('model')
-
-        self.feature_columns = None 
+        
+        # Extract components from model data
+        self.model = self.model_data['model']
+        
+        # Try to get feature columns under different possible keys
+        self.feature_columns = None
         for key in ['feature_columns', 'features', 'feature_cols']:
             if key in self.model_data:
                 self.feature_columns = self.model_data[key]
                 break
-        
-        #if still None try model attribute
+                
+        # If still None, try model attributes
         if self.feature_columns is None and hasattr(self.model, 'feature_names_in_'):
             self.feature_columns = self.model.feature_names_in_.tolist()
-        
-        #check if model uses a scaler for logistic regression\
+            
+        # Check if model uses a scaler
         self.scaler = self.model_data.get('scaler')
+        
+        # Initialize team_stats to None first
+        self.team_stats = None
+        
+        # Load team statistics from features file (Option 1)
+        try:
+            self.team_stats = self._load_team_stats()
+        except Exception as e:
+            print(f"Warning: Could not load team stats: {e}")
+            self.team_stats = pd.DataFrame()  # Initialize as empty DataFrame
+        
+        print(f"Model loaded successfully. Type: {type(self.model).__name__}")
+        print(f"Model uses {len(self.feature_columns) if self.feature_columns else 0} features")
 
-        self.team_stats - self.load_team_stats()
-
-        print(f"Model and features loaded successfully. Type: {type(self.model).__name__}")
-        print(f"Model uses {len(self.feature_columns) if self.feature_columns else 0} features.")
-
-    
-    def load_team_stats(self) -> pd.DataFrame:
-        """
-        Load team statistics from the features CSV file.
-        """
-        print("Loading team stats from:", FEATURES_FILE)
-
-        try: 
-
-            #load full features dataset - this will help me debug feature issues
+    def _load_team_stats(self) -> pd.DataFrame:
+        """Extract latest team stats from final_features.csv"""
+        print(f"Loading team stats from {FEATURES_FILE}...")
+        
+        try:
+            # Load the full features dataset
             df = pd.read_csv(FEATURES_FILE)
-            print("Team stats loaded successfully. Shape:", df.shape)
-            print("Sample Columns:", df.columns[:5].tolist())
-
-
-            # Sort by Season and WeekNum if those columns exist
+            
+            print(f"Loaded features with shape: {df.shape}")
+            
+            # Sort by Season, WeekNum to get latest games
             if 'Season' in df.columns and 'WeekNum' in df.columns:
-                df = df.sort_values(by=['Season', 'WeekNum'])
-
-            home_cols = [col for col in df.columns if col.startswith('Home_') and col not in ['Home_Team', 'Home_Score', 'Home_Season', 'Home_WeekNum']]
-
+                df = df.sort_values(['Season', 'WeekNum'])
+            
+            # Extract home team stats (columns starting with Home_)
+            home_cols = [col for col in df.columns if col.startswith('Home_') and 
+                        col not in ['Home_Team', 'Home_Score', 'Home_Season', 'Home_WeekNum']]
+            
             if not home_cols:
-                print("No home team stats columns found.")
-                print("Available columns:", df.columns.tolist()[:10], "...")
+                print("Warning: No Home_ columns found in features file")
                 return pd.DataFrame()
-            
-            #Creating the home stats dataframe
-            home_stats = df[['Season', 'WeekNum', 'Home_Team'] + home_cols].copy()
+                
+            # Create home team stats dataframe
+            home_stats = df[['Season', 'WeekNum', 'HomeTeam'] + home_cols].copy()
+            # Rename columns to remove Home_ prefix
             home_stats.columns = ['Season', 'WeekNum', 'Team'] + [col.replace('Home_', '') for col in home_cols]
-
-            #extract away tema stats
-            away_cols = [col for col in df.columns if col.startswith('Away_') and col not in ['Away_Team', 'Away_Score', 'Away_Season', 'Away_WeekNum']]
-
-            away_stats = df[['Season', 'WeekNum', 'Away_Team'] + away_cols].copy()
-            away_stats.columns = ['Season', 'WeekNum', 'Team'] + [col.replace('Away_', '') for col in away_cols]
-
-            all_stats = pd.concat([home_stats, away_stats], ignore_index=True)
-
-            #get latest stats for each team
-            latest_stats = all_stats.sort_values(by=['Season', 'WeekNum']).groupby('Team').last().reset_index()
-
-            print(f"Extracted stats for {len(latest_stats['Team'].unique())} teams.")
-            return latest_stats
-        
-        except Exception as e: 
-            print("Error loading team stats:", str(e))
-            return pd.DataFrame()
-        
-    def _get_team_stats(self, team: str, is_home: bool) -> Dict[str, float]:
             
+            # Extract away team stats (columns starting with Away_)  
+            away_cols = [col for col in df.columns if col.startswith('Away_') and
+                        col not in ['Away_Team', 'Away_Score', 'Away_Season', 'Away_WeekNum']]
+                        
+            # Create away team stats dataframe
+            away_stats = df[['Season', 'WeekNum', 'AwayTeam'] + away_cols].copy()
+            # Rename columns to remove Away_ prefix
+            away_stats.columns = ['Season', 'WeekNum', 'Team'] + [col.replace('Away_', '') for col in away_cols]
+            
+            # Combine home and away stats
+            all_stats = pd.concat([home_stats, away_stats])
+            
+            # Get latest stats for each team
+            latest_stats = all_stats.sort_values(['Season', 'WeekNum']).groupby('Team').last().reset_index()
+            
+            print(f"Extracted stats for {len(latest_stats)} teams")
+            
+            return latest_stats
+            
+        except Exception as e:
+            print(f"Error loading team stats: {e}")
+            import traceback
+            traceback.print_exc()
+            return pd.DataFrame()
+
+    def _get_team_stats(self, team: str, is_home: bool) -> Dict[str, float]:
+        """
+        Get the latest statistics for a given team.
+        """
+        # Check if team_stats exists and is not empty
         if self.team_stats is None or self.team_stats.empty:
-            print(f"Warning: Team stats DataFrame is empty for team {team}.")
-            return {}
-
-        # Retrieve the stats for the specified team
-        team_data = self.team_stats[self.team_stats['Team'] == team]
-
-        if team_data.empty:
-            available_teams = self.team_stats['Team'].unique().tolist() if 'Team' in self.team_stats else []
-            print(f"Available teams in stats: {available_teams}")       
+            print(f"Warning: No team stats available for {team}")
             return {}
         
-        #get the teams stats as a dictionary 
+        # Find the stats for this team
+        team_data = self.team_stats[self.team_stats['Team'] == team]
+        
+        if team_data.empty:
+            print(f"Warning: No stats found for team {team}")
+            # Show available teams
+            available_teams = self.team_stats['Team'].unique().tolist()
+            print(f"Available teams: {available_teams[:5]}...")
+            return {}
+        
+        # Get the team's stats
         stats = team_data.iloc[0].to_dict()
-
-        #create features based on home/away statius
-        prefix = 'Home_' if is_home else 'Away_'
-
+        
+        # Create feature names based on home/away status
+        prefix = "Home_" if is_home else "Away_"
+        
+        # Add prefix to each stat
         prefixed_stats = {}
         for key, value in stats.items():
-            if key not in ['Team', 'Season', 'WeekNum']:
-                continue #skip non-stat columns
-
+            # Skip metadata columns
+            if key in ['Team', 'Season', 'WeekNum']:
+                continue
+            # Create properly prefixed feature name
             prefixed_stats[f"{prefix}{key}"] = value
-
+        
         return prefixed_stats
-    
-    def _extract_features(self, home_team: str, away_team: str, week: int=None, season: int=None) -> pd.DataFrame:
+
+    def _extract_features(self, home_team: str, away_team: str, 
+                         week: int = None, season: int = None) -> pd.DataFrame:
         """
-        Extract features for the given home and away teams.
+        Extract features for a matchup.
         """
+        # Start with basic game context
         features = {
-            'Season': season if season is not None else datetime.now().year,    
-            'WeekNum': week if week is not None else 1,  # Default to week 1 if not provided
+            'Season': season or datetime.now().year,
+            'Week': week or 1,
+            'WeekNum': week or 1,
+            'HomeTeam': home_team,
+            'AwayTeam': away_team,
+            'Home_Team': home_team,  # Alternative column name
+            'Away_Team': away_team,  # Alternative column name
         }
-
-        #add team identity
-        features['Home_Team'] = home_team
-        features['Away_Team'] = away_team
-
-        #get team specific stats
-        home_stats = self._get_team_stats(home_team, True)
-        away_stats = self._get_team_stats(away_team, False)
-
-        # Combine the stats into the features dictionary
+        
+        # Add default values for seeding (if not available, use neutral values)
+        features['HomeSeeding'] = 0
+        features['AwaySeeding'] = 0
+        
+        # Add default value for PointDiff (neutral - no expectation)
+        features['PointDiff'] = 0
+        
+        # Get team-specific statistics
+        home_stats = self._get_team_stats(home_team, is_home=True)
+        away_stats = self._get_team_stats(away_team, is_home=False)
+        
+        # Combine all features
         features.update(home_stats)
         features.update(away_stats)
-
-        # Convert to DataFrame
-        feature_df = pd.DataFrame([features])
-
-        if not self.feature_columns:
-            print("Warning: Feature columns are not defined.")
-            return                                                                                                                                                                                                                                                                                                                                                                       
         
-        #Ensure we only include the features the model expects
+        # Convert to DataFrame
+        df = pd.DataFrame([features])
+        
+        # If no feature_columns defined, return what we have
+        if not self.feature_columns:
+            print("Warning: No feature columns defined.")
+            return df
+        
+        # Ensure we only include columns used by the model in correct order
         model_features = []
         missing_features = []
-
-        for col in self.feature_columns:
-            if col in feature_df.columns:
-                model_features.append(col)
-            else:
-                missing_features.append(col)
-                model_features.append(pd.Series([np.nan], name=col))  # Add missing feature with NaN value
-
-        if missing_features:
-            print(f"Warning: Missing features for model: {missing_features}")
-            print("First few missing:", missing_features[:5])
-
         
-        #combine into final dataframe
+        for col in self.feature_columns:
+            if col in df.columns:
+                model_features.append(df[col])
+            else:
+                # If missing, add zeros
+                missing_features.append(col)
+                model_features.append(pd.Series(0, index=df.index))
+        
+        if missing_features and len(missing_features) < 10:  # Only show if not too many
+            print(f"Warning: Missing {len(missing_features)} features: {missing_features}")
+        elif missing_features:
+            print(f"Warning: Missing {len(missing_features)} features, using 0")
+        
+        # Combine into final feature DataFrame
         X = pd.concat(model_features, axis=1)
         X.columns = self.feature_columns
         
-          # Ensure correct column order                                                                                                                                                                      
-        return X          
-
-    def predict(self, home_team: str, away_team: str, week: int=None, season: int=None) -> Dict[str, Any]:
-        """
-        Make a prediction for the given home and away teams.
-        """
-        x = self._extract_features(home_team, away_team, week, season)
-
-        if self.scaler is not None:
-           X_scaled = self.scaler.transform(x)
-        else:
-           X_scaled = x
-
-           #get preidcted peobabilities
-           try:
-                probs = self.model.predict_proba(X_scaled)[0]
-                home_win_prob = probs[1]  # Assuming class '1' is home win
-
-           except Exception as e:
-                print(f"Could not get probabilities: {e}")
-                # Fallback for models without probability
-                prediction = self.model.predict(X_scaled)[0]
-                home_win_prob = float(prediction)
-
-                result = {
-                    'home_team': home_team,
-                    'away_team': away_team,
-                    'home_win_probability': round(float(home_win_prob), 4),
-                    'away_win_probability': round(1 - float(home_win_prob), 4),
-                    'predicted_winner': home_team if home_win_prob >= 0.5 else away_team,
-                    'confidence' : round(abs(home_win_prob - 0.5) * 2, 4),  # Confidence as distance from 0.5
-                    'features_used': x.to_dict(orient='records')[0],
-                }
-            
-        return result
+        return X
     
-    def get_predictor(self, home_team: str, away_team: str, week: int=None, season: int=None) -> Dict[str, Any]:                                                                                                                                                                       
+    def predict(self, home_team: str, away_team: str, 
+                week: int = None, season: int = None) -> Dict[str, Any]:
         """
-        Public method to get prediction with error handling.
+        Predict the outcome of a game.
         """
         try:
-            return self.predict(home_team, away_team, week, season)
-        except Exception as e:
-            print(f"Error during prediction: {e}")
-            return {
-                'error': str(e),
+            # Extract features
+            X = self._extract_features(home_team, away_team, week, season)
+            
+            # Apply scaling if needed
+            if self.scaler is not None:
+                X_scaled = self.scaler.transform(X)
+            else:
+                X_scaled = X
+            
+            # Get predicted probabilities
+            try:
+                probs = self.model.predict_proba(X_scaled)[0]
+                home_win_prob = probs[1]
+            except Exception as e:
+                print(f"Could not get probabilities: {e}")
+                prediction = self.model.predict(X_scaled)[0]
+                home_win_prob = float(prediction)
+            
+            # Create result
+            result = {
                 'home_team': home_team,
                 'away_team': away_team,
-                'home_win_probability': None,
-                'away_win_probability': None,
-                'predicted_winner': None,
-                'confidence': None,
-                'features_used': None,
-            } 
+                'home_win_probability': round(float(home_win_prob), 3),
+                'away_win_probability': round(float(1 - home_win_prob), 3),
+                'predicted_winner': home_team if home_win_prob > 0.5 else away_team,
+                'confidence': round(float(max(home_win_prob, 1 - home_win_prob)), 3)
+            }
+            
+            return result
+            
+        except Exception as e:
+            print(f"Error during prediction: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
 
 def get_predictor() -> NFLPredictor:
-        """
-        Factory function to create and return a predictor instance.
-        Useful for dependency injection in web frameworks.
-        """
-        return NFLPredictor()
+    """Factory function to create predictor instance."""
+    return NFLPredictor()
 
-# Simple helper function for one-off predictions
 def predict_game(home_team: str, away_team: str, 
-                 week: int = None, season: int = None) -> Dict[str, Any]:
-    """
-    Predict outcome of a game without managing predictor instance.
-    
-    Parameters:
-        home_team: Name of home team
-        away_team: Name of away team
-        week: Week number (optional)
-        season: Season year (optional)
-        
-    Returns:
-        Dictionary with prediction results
-    """
+                week: int = None, season: int = None) -> Dict[str, Any]:
+    """Simple function to predict a game."""
     predictor = get_predictor()
     return predictor.predict(home_team, away_team, week, season)
+
+if __name__ == "__main__":
+    result = predict_game("Chiefs", "Bills")
+    print("\nPrediction Result:")
+    print(f"Matchup: {result['home_team']} (Home) vs {result['away_team']} (Away)")
+    print(f"Predicted Winner: {result['predicted_winner']}")
+    print(f"Home Win Probability: {result['home_win_probability']:.1%}")
+    print(f"Away Win Probability: {result['away_win_probability']:.1%}")
+    print(f"Confidence: {result['confidence']:.1%}")

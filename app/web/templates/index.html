@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}GameDay Guru - Home{% endblock %}
+
+{% block content %}
+<div class="hero">
+    <h1>GameDay Guru</h1>
+    <p>Predict NFL Game Outcomes with Machine Learning</p>
+    <a href="{{ url_for('predict_page') }}" class="cta-button">Make a Prediction</a>
+</div>
+
+<div class="features">
+    <div class="feature-card">
+        <div class="feature-icon">◉</div>
+        <h3>Accurate Predictions</h3>
+        <p>Our machine learning model analyzes team statistics and historical data to provide accurate game predictions.</p>
+    </div>
+    
+    <div class="feature-card">
+        <div class="feature-icon">▭</div>
+        <h3>Data-Driven Insights</h3>
+        <p>Get detailed probability breakdowns and confidence scores for every matchup.</p>
+    </div>
+    
+    <div class="feature-card">
+        <div class="feature-icon">▸</div>
+        <h3>Real-Time Analysis</h3>
+        <p>Instant predictions based on the latest team performance metrics and rolling statistics.</p>
+    </div>
+</div>
+
+<div class="hero" style="margin-top: 3rem;">
+    <h2>How It Works</h2>
+    <p style="max-width: 800px; margin: 1rem auto;">
+        Our prediction model uses advanced machine learning algorithms trained on historical NFL data. 
+        It analyzes team performance metrics including points per game, defensive statistics, 
+        and recent form to predict game outcomes with confidence scores.
+    </p>
+</div>
+{% endblock %}

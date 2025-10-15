@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}About - GameDay Guru{% endblock %}
+
+{% block content %}
+<div class="hero">
+    <h1>About GameDay Guru</h1>
+    <p>Bringing Machine Learning to NFL Predictions</p>
+</div>
+
+<div class="team-card">
+    <h2>Our Mission</h2>
+    <p>
+        GameDay Guru leverages advanced machine learning algorithms to provide accurate NFL game predictions. 
+        Our model is trained on historical NFL data from 2017-2025, analyzing team performance metrics, 
+        rolling statistics, and game outcomes to predict future matchups.
+    </p>
+</div>
+
+<div class="team-card">
+    <h2>How Our Model Works</h2>
+    <p>
+        Our prediction system uses several key features to forecast game outcomes:
+    </p>
+    <ul style="line-height: 2; margin-top: 1rem;">
+        <li><strong>Rolling Averages:</strong> Points per game (PPG) and points allowed (PAPG) over the last 5 games</li>
+        <li><strong>Win Rate Trends:</strong> Recent performance and momentum indicators</li>
+        <li><strong>Home Field Advantage:</strong> Statistical analysis of home vs away performance</li>
+        <li><strong>Historical Matchups:</strong> Team-specific performance patterns</li>
+    </ul>
+</div>
+
+<div class="team-card">
+    <h2>Technology Stack</h2>
+    <p>
+        Built with cutting-edge technologies:
+    </p>
+    <ul style="line-height: 2; margin-top: 1rem;">
+        <li><strong>Machine Learning:</strong> Scikit-learn (Random Forest, Gradient Boosting, Logistic Regression)</li>
+        <li><strong>Backend:</strong> Python, Flask</li>
+        <li><strong>Data Processing:</strong> Pandas, NumPy</li>
+        <li><strong>Frontend:</strong> HTML5, CSS3, JavaScript</li>
+    </ul>
+</div>
+
+<div class="team-card">
+    <h2>Disclaimer</h2>
+    <p>
+        GameDay Guru is designed for educational and entertainment purposes. 
+        While our model strives for accuracy based on statistical analysis, 
+        NFL games are inherently unpredictable. Please use predictions responsibly 
+        and remember that past performance does not guarantee future results.
+    </p>
+</div>
+{% endblock %}
